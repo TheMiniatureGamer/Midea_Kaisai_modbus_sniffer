@@ -1264,7 +1264,9 @@ script:
   - id: publish_all_states
     then:
       - lambda: |-
-          ESP_LOGI("modbus_sniffer", "Executing publish_all_states script...");
+          ESP_LOGD("modbus_sniffer", "Executing publish_all_states script...");
+          static std::map<uint16_t, uint16_t> last_pub;
+
           auto get_reg = [&](uint16_t addr, uint16_t def = 0) -> uint16_t {
             return id(holding_registers).count(addr) ? id(holding_registers)[addr] : def;
           };
@@ -1274,227 +1276,268 @@ script:
             }
             return 0;
           };
+          auto changed = [&](uint16_t addr) -> bool {
+            if (!id(holding_registers).count(addr)) return false;
+            return !last_pub.count(addr) || last_pub[addr] != id(holding_registers)[addr];
+          };
+          auto changed_dword = [&](uint16_t addr) -> bool {
+            if (!id(holding_registers).count(addr) || !id(holding_registers).count(addr + 1)) return false;
+            return changed(addr) || changed(addr + 1);
+          };
 
-          // --- PUBLIKACJA ---
-          uint16_t reg0 = get_reg(0);
-          id(heatpump_room_temperature_control).publish_state(reg0 & 0x01);
-          id(heatpump_water_flow_temperature_control_zone_1).publish_state(reg0 & 0x02);
-          id(heatpump_power_dhw_t5s).publish_state(reg0 & 0x04);
-          id(heatpump_water_flow_temperature_control_zone_2).publish_state(reg0 & 0x08);
-
-          uint16_t reg1 = get_reg(1);
-          if (reg1 == 1) id(heatpump_operational_mode).publish_state("Auto");
-          else if (reg1 == 2) id(heatpump_operational_mode).publish_state("Cool");
-          else if (reg1 == 3) id(heatpump_operational_mode).publish_state("Heat");
-
-          uint16_t reg2 = get_reg(2);
-          id(heatpump_set_water_temperature_t1s_zone_1).publish_state(reg2 & 0xFF);
-          id(heatpump_set_water_temperature_t1s_zone_2).publish_state(reg2 >> 8);
-          
-          id(heatpump_set_dhw_tank_temperature_t5s).publish_state(get_reg(4));
-
-          uint16_t reg5 = get_reg(5);
-          id(heatpump_function_setting_disinfect).publish_state(reg5 & 0x10);
-          id(heatpump_function_setting_silent_mode).publish_state(reg5 & 0x40);
-          id(heatpump_function_setting_eco_mode).publish_state(reg5 & 0x400);
-          id(heatpump_weather_compensation_zone_1).publish_state(reg5 & 0x1000);
-          id(heatpump_weather_compensation_zone_2).publish_state(reg5 & 0x2000);
-
-          id(heatpump_forced_hydraulic_module_rear_electric_heater_1).publish_state(get_reg(9));
-          id(heatpump_t_sg_max).publish_state(get_reg(10));
-          
-          uint16_t freq = get_reg(100);
-          id(heatpump_compressor_operating_frequency).publish_state(freq);
-          id(heatpump_compressor_running).publish_state(freq > 0);
-
-          uint16_t reg101 = get_reg(101);
-          if (reg101 == 2) id(heatpump_operating_mode_text).publish_state("Cooling");
-          else if (reg101 == 3) id(heatpump_operating_mode_text).publish_state("Heating");
-          else if (reg101 == 5) id(heatpump_operating_mode_text).publish_state("DHW Heating");
-          else id(heatpump_operating_mode_text).publish_state("OFF/Idle");
-
-          id(heatpump_fan_speed).publish_state(get_reg(102));
-          id(heatpump_pmv_openness).publish_state(get_reg(103) / 4.8);
-          id(heatpump_water_inlet_temperature).publish_state((int16_t)get_reg(104));
-          id(heatpump_water_outlet_temperature).publish_state((int16_t)get_reg(105));
-          id(heatpump_condensor_temperature_t3).publish_state((int16_t)get_reg(106));
-          id(heatpump_outdoor_ambient_temperature).publish_state((int16_t)get_reg(107));
-          id(heatpump_discharge_temperature).publish_state((int16_t)get_reg(108));
-          id(heatpump_return_air_temperature).publish_state((int16_t)get_reg(109));
-          id(heatpump_total_water_outlet_temperature_t1).publish_state((int16_t)get_reg(110));
-          id(heatpump_system_total_water_outlet_temperature_t1b).publish_state((int16_t)get_reg(111));
-          id(heatpump_refrigerant_liquid_side_temperature_t2).publish_state((int16_t)get_reg(112));
-          id(heatpump_refrigerant_gas_side_temperature_t2b).publish_state((int16_t)get_reg(113));
-          id(heatpump_room_temperature_ta).publish_state((int16_t)get_reg(114));
-          id(heatpump_water_tank_temperature_t5).publish_state((int16_t)get_reg(115));
-          id(heatpump_outdoor_unit_high_pressure).publish_state(get_reg(116));
-          id(heatpump_outdoor_unit_low_pressure).publish_state(get_reg(117));
-          id(heatpump_outdoor_unit_current).publish_state(get_reg(118) / 10.0);
-          id(heatpump_outdoor_unit_voltage).publish_state(get_reg(119));
-          id(heatpump_tbt1).publish_state(get_reg(120));
-          id(heatpump_tbt2).publish_state(get_reg(121));
-          id(heatpump_compressor_operation_time).publish_state(get_reg(122));
-          id(heatpump_unit_capacity).publish_state(get_reg(123));
-          id(heatpump_current_fault).publish_state(get_reg(124));
-          id(heatpump_fault_1).publish_state(get_reg(125));
-          id(heatpump_fault_2).publish_state(get_reg(126));
-          id(heatpump_fault_3).publish_state(get_reg(127));
-
-          uint16_t reg128 = get_reg(128);
-          id(heatpump_status_bit_1_defrosting).publish_state(reg128 & 0x02);
-
-          uint16_t reg129 = get_reg(129);
-          id(heatpump_load_output_internal_circulation_pump_pump_i).publish_state(reg129 & 0x08);
-          id(heatpump_load_output_sv1).publish_state(reg129 & 0x10);
-          id(heatpump_load_output_external_circulation_pump_pump_o).publish_state(reg129 & 0x40);
-          id(heatpump_load_output_run).publish_state(reg129 & 0x2000);
-
-          id(heatpump_software_version).publish_state(get_reg(130));
-          id(heatpump_wired_controller_version_number).publish_state(get_reg(131));
-          id(heatpump_compressor_target_frequency).publish_state(get_reg(132));
-          id(heatpump_dc_bus_current).publish_state(get_reg(133));
-          id(heatpump_dc_bus_voltage).publish_state(get_reg(134) * 10);
-          id(heatpump_tf_module_temperature).publish_state((int16_t)get_reg(135));
-          id(heatpump_climate_curve_t1s_calculated_value_1).publish_state((int16_t)get_reg(136));
-          id(heatpump_climate_curve_t1s_calculated_value_2).publish_state((int16_t)get_reg(137));
-          id(heatpump_water_flow).publish_state(get_reg(138) * 0.01);
-          id(heatpump_limit_scheme_of_outdoor_unit_current).publish_state(get_reg(139));
-          id(heatpump_ability_of_hydraulic_module).publish_state(get_reg(140) * 0.01);
-          id(heatpump_tsolar).publish_state((int16_t)get_reg(141));
-          
-          id(heatpump_electricity_consumption).publish_state(get_dword(143));
-          id(heatpump_power_output).publish_state(get_dword(145));
-
-          id(heatpump_realtime_heating_capacity).publish_state(get_reg(148) * 0.01);
-          id(heatpump_realtime_renewable_heating_capacity).publish_state(get_reg(149) * 0.01);
-          id(heatpump_realtime_heating_power_consumption).publish_state(get_reg(150) * 0.01);
-          id(heatpump_realtime_heating_cop).publish_state(get_reg(151) * 0.01);
-          id(heatpump_total_heating_energy_produced_for_system).publish_state(get_dword(152) * 0.01);
-          id(heatpump_total_renewable_heating_energy_produced_for_system).publish_state(get_dword(154) * 0.01);
-          id(heatpump_total_heating_power_consumed_for_system).publish_state(get_dword(156) * 0.01);
-          id(heatpump_total_cop_in_heating_mode_for_master_unit).publish_state(get_reg(164) * 0.01);
-          id(heatpump_total_cooling_energy_produced_for_master_unit).publish_state(get_dword(165) * 0.01);
-          id(heatpump_total_cooling_power_consumed_for_master_unit).publish_state(get_dword(169) * 0.01);
-          id(heatpump_total_cop_in_cooling_mode_for_master_unit).publish_state(get_reg(171) * 0.01);
-          id(heatpump_total_dhw_energy_produced_for_master_unit).publish_state(get_dword(172) * 0.01);
-          id(heatpump_total_dhw_power_consumed_for_master_unit).publish_state(get_dword(176) * 0.01);
-          id(heatpump_total_cop_in_dhw_mode_for_master_unit).publish_state(get_reg(178) * 0.01);
-          id(heatpump_realtime_cooling_capacity).publish_state(get_reg(180) * 0.01);
-          id(heatpump_realtime_cooling_power_consumption).publish_state(get_reg(181) * 0.01);
-          id(heatpump_realtime_cooling_eer).publish_state(get_reg(182) * 0.01);
-          id(heatpump_realtime_dhw_heating_capacity).publish_state(get_reg(183) * 0.01);
-          id(heatpump_realtime_dhw_heating_power_consumption).publish_state(get_reg(185) * 0.01);
-          id(heatpump_realtime_dhw_heating_cop).publish_state(get_reg(186) * 0.01);
-          id(heatpump_cfg_air_temp_ts).publish_state(get_reg(3) / 2.0);
-          uint16_t reg6 = get_reg(6);
-          id(heatpump_cfg_weather_curve_z1).publish_state(reg6 & 0xFF);
-          id(heatpump_cfg_weather_curve_z2).publish_state(reg6 >> 8);
-          uint16_t reg201 = get_reg(201);
-          id(heatpump_cfg_201_temp_upper_limit_t1s_cooling_zone_1).publish_state(reg201 & 0xFF);
-          id(heatpump_cfg_201_temp_upper_limit_t1s_cooling_zone_2).publish_state(reg201 >> 8);
-          uint16_t reg202 = get_reg(202);
-          id(heatpump_cfg_202_temp_lower_limit_t1s_cooling_zone_1).publish_state(reg202 & 0xFF);
-          id(heatpump_cfg_202_temp_lower_limit_t1s_cooling_zone_2).publish_state(reg202 >> 8);
-          uint16_t reg203 = get_reg(203);
-          id(heatpump_cfg_203_temp_upper_limit_t1s_heating_zone_1).publish_state(reg203 & 0xFF);
-          id(heatpump_cfg_203_temp_upper_limit_t1s_heating_zone_2).publish_state(reg203 >> 8);
-          uint16_t reg204 = get_reg(204);
-          id(heatpump_cfg_204_temp_lower_limit_t1s_heating_zone_1).publish_state(reg204 & 0xFF);
-          id(heatpump_cfg_204_temp_lower_limit_t1s_heating_zone_2).publish_state(reg204 >> 8);
-          id(heatpump_cfg_205_temp_upper_limit_of_ts_setting).publish_state(get_reg(205) / 2.0);
-          id(heatpump_cfg_206_temp_lower_limit_of_ts_setting).publish_state(get_reg(206) / 2.0);
-          id(heatpump_cfg_207_temp_upper_limit_of_water_heating).publish_state(get_reg(207));
-          id(heatpump_cfg_208_temp_lower_limit_of_water_heating).publish_state(get_reg(208));
-          id(heatpump_cfg_209_dhw_pump_return_running_time).publish_state(get_reg(209));
-          id(heatpump_cfg_212_dt5_on).publish_state(get_reg(212));
-          id(heatpump_cfg_213_dt1s5).publish_state(get_reg(213));
-          id(heatpump_cfg_214_t_interval_dhw).publish_state(get_reg(214));
-          id(heatpump_cfg_215_t4_dhw_max).publish_state(get_reg(215));
-          id(heatpump_cfg_216_t4dhwmin).publish_state((int16_t)get_reg(216));
-          id(heatpump_cfg_217_t_tbh_delay).publish_state(get_reg(217));
-          id(heatpump_cfg_218_dt5_tbh_off).publish_state(get_reg(218));
-          id(heatpump_cfg_219_t4_tbh_on).publish_state((int16_t)get_reg(219));
-          id(heatpump_cfg_220_t5s_di).publish_state(get_reg(220));
-          id(heatpump_cfg_221_t_di_max).publish_state(get_reg(221));
-          id(heatpump_cfg_222_t_di_hightemp).publish_state(get_reg(222));
-          id(heatpump_cfg_223_t_interval_c).publish_state(get_reg(223));
-          id(heatpump_cfg_224_dt1sc).publish_state(get_reg(224));
-          id(heatpump_cfg_225_dtsc).publish_state(get_reg(225));
-          id(heatpump_cfg_226_t4cmax).publish_state(get_reg(226));
-          id(heatpump_cfg_227_t4cmin).publish_state((int16_t)get_reg(227));
-          id(heatpump_cfg_228_t_interval_h).publish_state(get_reg(228));
-          id(heatpump_cfg_229_dt1sh).publish_state(get_reg(229));
-          id(heatpump_cfg_230_dtsh).publish_state(get_reg(230));
-          id(heatpump_cfg_231_t4hmax).publish_state(get_reg(231));
-          id(heatpump_cfg_232_t4hmin).publish_state((int16_t)get_reg(232));
-          id(heatpump_cfg_233_t4_ibh_on).publish_state((int16_t)get_reg(233));
-          id(heatpump_cfg_234_dt1_ibh_on).publish_state(get_reg(234));
-          id(heatpump_cfg_235_t_ibh_delay).publish_state(get_reg(235));
-          id(heatpump_cfg_237_t4_ahs_on).publish_state((int16_t)get_reg(237));
-          id(heatpump_cfg_238_dt1_ahs_on).publish_state(get_reg(238));
-          id(heatpump_cfg_240_t_ahs_delay).publish_state(get_reg(240));
-          id(heatpump_cfg_241_t_dhwhp_max).publish_state(get_reg(241));
-          id(heatpump_cfg_242_t_dhwhp_restrict).publish_state(get_reg(242));
-          id(heatpump_cfg_243_t4autocmin).publish_state(get_reg(243));
-          id(heatpump_cfg_244_t4autohmax).publish_state(get_reg(244));
-          id(heatpump_cfg_245_t1s_h_a_h).publish_state(get_reg(245));
-          id(heatpump_cfg_246_t5s_h_a_dhw).publish_state(get_reg(246));
-          id(heatpump_cfg_255_t_dryup).publish_state(get_reg(255));
-          id(heatpump_cfg_256_t_highpeak).publish_state(get_reg(256));
-          id(heatpump_cfg_257_t_dryd).publish_state(get_reg(257));
-          id(heatpump_cfg_258_t_drypeak).publish_state(get_reg(258));
-          id(heatpump_cfg_259_t_firstfh).publish_state(get_reg(259));
-          id(heatpump_cfg_260_t1s_firstfh).publish_state(get_reg(260));
-          id(heatpump_cfg_261_t1setc1).publish_state(get_reg(261));
-          id(heatpump_cfg_262_t1setc2).publish_state(get_reg(262));
-          id(heatpump_cfg_263_t4c1).publish_state((int16_t)get_reg(263));
-          id(heatpump_cfg_264_t4c2).publish_state((int16_t)get_reg(264));
-          id(heatpump_cfg_265_t1seth1).publish_state(get_reg(265));
-          id(heatpump_cfg_266_t1seth2).publish_state(get_reg(266));
-          id(heatpump_cfg_267_t4h1).publish_state((int16_t)get_reg(267));
-          id(heatpump_cfg_268_t4h2).publish_state((int16_t)get_reg(268));
-          id(heatpump_cfg_271_t_delay_pump).publish_state(get_reg(271) * 2.0);
-
-
-          // Poprawiona logika dla Power Input Limitation Type
-          uint16_t reg269 = get_reg(269);
-          if (reg269 == 0) {
-            id(heatpump_power_input_limitation_type).publish_state("None");
-          } else {
-            // Dla wartości 1-8, konwersja na tekst jest poprawna
-            id(heatpump_power_input_limitation_type).publish_state(std::to_string(reg269));
+          // --- PUBLIKACJA (tylko zmienione rejestry) ---
+          if (changed(0)) {
+            uint16_t reg0 = get_reg(0);
+            id(heatpump_room_temperature_control).publish_state(reg0 & 0x01);
+            id(heatpump_water_flow_temperature_control_zone_1).publish_state(reg0 & 0x02);
+            id(heatpump_power_dhw_t5s).publish_state(reg0 & 0x04);
+            id(heatpump_water_flow_temperature_control_zone_2).publish_state(reg0 & 0x08);
           }
-          
-          uint16_t reg272 = get_reg(272);
-          const char* emission_map[] = {"Underfloor Heating", "Fan Coil Unit", "Radiator", "Unknown"};
-          uint8_t z1h = reg272 & 0xF;
-          uint8_t z2h = (reg272 >> 4) & 0xF;
-          uint8_t z1c = (reg272 >> 8) & 0xF;
-          uint8_t z2c = (reg272 >> 12) & 0xF;
-          id(heatpump_zone_1_end_heating_mode_emission_type).publish_state(emission_map[z1h > 2 ? 3 : z1h]);
-          id(heatpump_zone_2_end_heating_mode_emission_type).publish_state(emission_map[z2h > 2 ? 3 : z2h]);
-          id(heatpump_zone_1_end_cooling_mode_emission_type).publish_state(emission_map[z1c > 2 ? 3 : z1c]);
-          id(heatpump_zone_2_end_cooling_mode_emission_type).publish_state(emission_map[z2c > 2 ? 3 : z2c]);
 
-          uint16_t reg273 = get_reg(273);
-          uint8_t solar_func = reg273 & 0xFF;
-          if (solar_func == 1) id(heatpump_solar_function_mode).publish_state("Solar + Heat Pump");
-          else if (solar_func == 2) id(heatpump_solar_function_mode).publish_state("Only Solar");
-          else id(heatpump_solar_function_mode).publish_state("No Function");
-          id(heatpump_deltatsol_temp_diff).publish_state(reg273 >> 8);
+          if (changed(1)) {
+            uint16_t reg1 = get_reg(1);
+            if (reg1 == 1) id(heatpump_operational_mode).publish_state("Auto");
+            else if (reg1 == 2) id(heatpump_operational_mode).publish_state("Cool");
+            else if (reg1 == 3) id(heatpump_operational_mode).publish_state("Heat");
+          }
 
-          id(heatpump_enswitchpdc).publish_state(get_reg(274) & 0x01);
+          if (changed(2)) {
+            uint16_t reg2 = get_reg(2);
+            id(heatpump_set_water_temperature_t1s_zone_1).publish_state(reg2 & 0xFF);
+            id(heatpump_set_water_temperature_t1s_zone_2).publish_state(reg2 >> 8);
+          }
+
+          if (changed(4)) id(heatpump_set_dhw_tank_temperature_t5s).publish_state(get_reg(4));
+
+          if (changed(5)) {
+            uint16_t reg5 = get_reg(5);
+            id(heatpump_function_setting_disinfect).publish_state(reg5 & 0x10);
+            id(heatpump_function_setting_silent_mode).publish_state(reg5 & 0x40);
+            id(heatpump_function_setting_eco_mode).publish_state(reg5 & 0x400);
+            id(heatpump_weather_compensation_zone_1).publish_state(reg5 & 0x1000);
+            id(heatpump_weather_compensation_zone_2).publish_state(reg5 & 0x2000);
+          }
+
+          if (changed(9)) id(heatpump_forced_hydraulic_module_rear_electric_heater_1).publish_state(get_reg(9));
+          if (changed(10)) id(heatpump_t_sg_max).publish_state(get_reg(10));
+
+          if (changed(100)) {
+            uint16_t freq = get_reg(100);
+            id(heatpump_compressor_operating_frequency).publish_state(freq);
+            id(heatpump_compressor_running).publish_state(freq > 0);
+          }
+
+          if (changed(101)) {
+            uint16_t reg101 = get_reg(101);
+            if (reg101 == 2) id(heatpump_operating_mode_text).publish_state("Cooling");
+            else if (reg101 == 3) id(heatpump_operating_mode_text).publish_state("Heating");
+            else if (reg101 == 5) id(heatpump_operating_mode_text).publish_state("DHW Heating");
+            else id(heatpump_operating_mode_text).publish_state("OFF/Idle");
+          }
+
+          if (changed(102)) id(heatpump_fan_speed).publish_state(get_reg(102));
+          if (changed(103)) id(heatpump_pmv_openness).publish_state(get_reg(103) / 4.8);
+          if (changed(104)) id(heatpump_water_inlet_temperature).publish_state((int16_t)get_reg(104));
+          if (changed(105)) id(heatpump_water_outlet_temperature).publish_state((int16_t)get_reg(105));
+          if (changed(106)) id(heatpump_condensor_temperature_t3).publish_state((int16_t)get_reg(106));
+          if (changed(107)) id(heatpump_outdoor_ambient_temperature).publish_state((int16_t)get_reg(107));
+          if (changed(108)) id(heatpump_discharge_temperature).publish_state((int16_t)get_reg(108));
+          if (changed(109)) id(heatpump_return_air_temperature).publish_state((int16_t)get_reg(109));
+          if (changed(110)) id(heatpump_total_water_outlet_temperature_t1).publish_state((int16_t)get_reg(110));
+          if (changed(111)) id(heatpump_system_total_water_outlet_temperature_t1b).publish_state((int16_t)get_reg(111));
+          if (changed(112)) id(heatpump_refrigerant_liquid_side_temperature_t2).publish_state((int16_t)get_reg(112));
+          if (changed(113)) id(heatpump_refrigerant_gas_side_temperature_t2b).publish_state((int16_t)get_reg(113));
+          if (changed(114)) id(heatpump_room_temperature_ta).publish_state((int16_t)get_reg(114));
+          if (changed(115)) id(heatpump_water_tank_temperature_t5).publish_state((int16_t)get_reg(115));
+          if (changed(116)) id(heatpump_outdoor_unit_high_pressure).publish_state(get_reg(116));
+          if (changed(117)) id(heatpump_outdoor_unit_low_pressure).publish_state(get_reg(117));
+          if (changed(118)) id(heatpump_outdoor_unit_current).publish_state(get_reg(118) / 10.0);
+          if (changed(119)) id(heatpump_outdoor_unit_voltage).publish_state(get_reg(119));
+          if (changed(120)) id(heatpump_tbt1).publish_state(get_reg(120));
+          if (changed(121)) id(heatpump_tbt2).publish_state(get_reg(121));
+          if (changed(122)) id(heatpump_compressor_operation_time).publish_state(get_reg(122));
+          if (changed(123)) id(heatpump_unit_capacity).publish_state(get_reg(123));
+          if (changed(124)) id(heatpump_current_fault).publish_state(get_reg(124));
+          if (changed(125)) id(heatpump_fault_1).publish_state(get_reg(125));
+          if (changed(126)) id(heatpump_fault_2).publish_state(get_reg(126));
+          if (changed(127)) id(heatpump_fault_3).publish_state(get_reg(127));
+
+          if (changed(128)) {
+            uint16_t reg128 = get_reg(128);
+            id(heatpump_status_bit_1_defrosting).publish_state(reg128 & 0x02);
+          }
+
+          if (changed(129)) {
+            uint16_t reg129 = get_reg(129);
+            id(heatpump_load_output_internal_circulation_pump_pump_i).publish_state(reg129 & 0x08);
+            id(heatpump_load_output_sv1).publish_state(reg129 & 0x10);
+            id(heatpump_load_output_external_circulation_pump_pump_o).publish_state(reg129 & 0x40);
+            id(heatpump_load_output_run).publish_state(reg129 & 0x2000);
+          }
+
+          if (changed(130)) id(heatpump_software_version).publish_state(get_reg(130));
+          if (changed(131)) id(heatpump_wired_controller_version_number).publish_state(get_reg(131));
+          if (changed(132)) id(heatpump_compressor_target_frequency).publish_state(get_reg(132));
+          if (changed(133)) id(heatpump_dc_bus_current).publish_state(get_reg(133));
+          if (changed(134)) id(heatpump_dc_bus_voltage).publish_state(get_reg(134) * 10);
+          if (changed(135)) id(heatpump_tf_module_temperature).publish_state((int16_t)get_reg(135));
+          if (changed(136)) id(heatpump_climate_curve_t1s_calculated_value_1).publish_state((int16_t)get_reg(136));
+          if (changed(137)) id(heatpump_climate_curve_t1s_calculated_value_2).publish_state((int16_t)get_reg(137));
+          if (changed(138)) id(heatpump_water_flow).publish_state(get_reg(138) * 0.01);
+          if (changed(139)) id(heatpump_limit_scheme_of_outdoor_unit_current).publish_state(get_reg(139));
+          if (changed(140)) id(heatpump_ability_of_hydraulic_module).publish_state(get_reg(140) * 0.01);
+          if (changed(141)) id(heatpump_tsolar).publish_state((int16_t)get_reg(141));
+
+          if (changed_dword(143)) id(heatpump_electricity_consumption).publish_state(get_dword(143));
+          if (changed_dword(145)) id(heatpump_power_output).publish_state(get_dword(145));
+
+          if (changed(148)) id(heatpump_realtime_heating_capacity).publish_state(get_reg(148) * 0.01);
+          if (changed(149)) id(heatpump_realtime_renewable_heating_capacity).publish_state(get_reg(149) * 0.01);
+          if (changed(150)) id(heatpump_realtime_heating_power_consumption).publish_state(get_reg(150) * 0.01);
+          if (changed(151)) id(heatpump_realtime_heating_cop).publish_state(get_reg(151) * 0.01);
+          if (changed_dword(152)) id(heatpump_total_heating_energy_produced_for_system).publish_state(get_dword(152) * 0.01);
+          if (changed_dword(154)) id(heatpump_total_renewable_heating_energy_produced_for_system).publish_state(get_dword(154) * 0.01);
+          if (changed_dword(156)) id(heatpump_total_heating_power_consumed_for_system).publish_state(get_dword(156) * 0.01);
+          if (changed(164)) id(heatpump_total_cop_in_heating_mode_for_master_unit).publish_state(get_reg(164) * 0.01);
+          if (changed_dword(165)) id(heatpump_total_cooling_energy_produced_for_master_unit).publish_state(get_dword(165) * 0.01);
+          if (changed_dword(169)) id(heatpump_total_cooling_power_consumed_for_master_unit).publish_state(get_dword(169) * 0.01);
+          if (changed(171)) id(heatpump_total_cop_in_cooling_mode_for_master_unit).publish_state(get_reg(171) * 0.01);
+          if (changed_dword(172)) id(heatpump_total_dhw_energy_produced_for_master_unit).publish_state(get_dword(172) * 0.01);
+          if (changed_dword(176)) id(heatpump_total_dhw_power_consumed_for_master_unit).publish_state(get_dword(176) * 0.01);
+          if (changed(178)) id(heatpump_total_cop_in_dhw_mode_for_master_unit).publish_state(get_reg(178) * 0.01);
+          if (changed(180)) id(heatpump_realtime_cooling_capacity).publish_state(get_reg(180) * 0.01);
+          if (changed(181)) id(heatpump_realtime_cooling_power_consumption).publish_state(get_reg(181) * 0.01);
+          if (changed(182)) id(heatpump_realtime_cooling_eer).publish_state(get_reg(182) * 0.01);
+          if (changed(183)) id(heatpump_realtime_dhw_heating_capacity).publish_state(get_reg(183) * 0.01);
+          if (changed(185)) id(heatpump_realtime_dhw_heating_power_consumption).publish_state(get_reg(185) * 0.01);
+          if (changed(186)) id(heatpump_realtime_dhw_heating_cop).publish_state(get_reg(186) * 0.01);
+          if (changed(3)) id(heatpump_cfg_air_temp_ts).publish_state(get_reg(3) / 2.0);
+          if (changed(6)) {
+            uint16_t reg6 = get_reg(6);
+            id(heatpump_cfg_weather_curve_z1).publish_state(reg6 & 0xFF);
+            id(heatpump_cfg_weather_curve_z2).publish_state(reg6 >> 8);
+          }
+          if (changed(201)) {
+            uint16_t reg201 = get_reg(201);
+            id(heatpump_cfg_201_temp_upper_limit_t1s_cooling_zone_1).publish_state(reg201 & 0xFF);
+            id(heatpump_cfg_201_temp_upper_limit_t1s_cooling_zone_2).publish_state(reg201 >> 8);
+          }
+          if (changed(202)) {
+            uint16_t reg202 = get_reg(202);
+            id(heatpump_cfg_202_temp_lower_limit_t1s_cooling_zone_1).publish_state(reg202 & 0xFF);
+            id(heatpump_cfg_202_temp_lower_limit_t1s_cooling_zone_2).publish_state(reg202 >> 8);
+          }
+          if (changed(203)) {
+            uint16_t reg203 = get_reg(203);
+            id(heatpump_cfg_203_temp_upper_limit_t1s_heating_zone_1).publish_state(reg203 & 0xFF);
+            id(heatpump_cfg_203_temp_upper_limit_t1s_heating_zone_2).publish_state(reg203 >> 8);
+          }
+          if (changed(204)) {
+            uint16_t reg204 = get_reg(204);
+            id(heatpump_cfg_204_temp_lower_limit_t1s_heating_zone_1).publish_state(reg204 & 0xFF);
+            id(heatpump_cfg_204_temp_lower_limit_t1s_heating_zone_2).publish_state(reg204 >> 8);
+          }
+          if (changed(205)) id(heatpump_cfg_205_temp_upper_limit_of_ts_setting).publish_state(get_reg(205) / 2.0);
+          if (changed(206)) id(heatpump_cfg_206_temp_lower_limit_of_ts_setting).publish_state(get_reg(206) / 2.0);
+          if (changed(207)) id(heatpump_cfg_207_temp_upper_limit_of_water_heating).publish_state(get_reg(207));
+          if (changed(208)) id(heatpump_cfg_208_temp_lower_limit_of_water_heating).publish_state(get_reg(208));
+          if (changed(209)) id(heatpump_cfg_209_dhw_pump_return_running_time).publish_state(get_reg(209));
+          if (changed(212)) id(heatpump_cfg_212_dt5_on).publish_state(get_reg(212));
+          if (changed(213)) id(heatpump_cfg_213_dt1s5).publish_state(get_reg(213));
+          if (changed(214)) id(heatpump_cfg_214_t_interval_dhw).publish_state(get_reg(214));
+          if (changed(215)) id(heatpump_cfg_215_t4_dhw_max).publish_state(get_reg(215));
+          if (changed(216)) id(heatpump_cfg_216_t4dhwmin).publish_state((int16_t)get_reg(216));
+          if (changed(217)) id(heatpump_cfg_217_t_tbh_delay).publish_state(get_reg(217));
+          if (changed(218)) id(heatpump_cfg_218_dt5_tbh_off).publish_state(get_reg(218));
+          if (changed(219)) id(heatpump_cfg_219_t4_tbh_on).publish_state((int16_t)get_reg(219));
+          if (changed(220)) id(heatpump_cfg_220_t5s_di).publish_state(get_reg(220));
+          if (changed(221)) id(heatpump_cfg_221_t_di_max).publish_state(get_reg(221));
+          if (changed(222)) id(heatpump_cfg_222_t_di_hightemp).publish_state(get_reg(222));
+          if (changed(223)) id(heatpump_cfg_223_t_interval_c).publish_state(get_reg(223));
+          if (changed(224)) id(heatpump_cfg_224_dt1sc).publish_state(get_reg(224));
+          if (changed(225)) id(heatpump_cfg_225_dtsc).publish_state(get_reg(225));
+          if (changed(226)) id(heatpump_cfg_226_t4cmax).publish_state(get_reg(226));
+          if (changed(227)) id(heatpump_cfg_227_t4cmin).publish_state((int16_t)get_reg(227));
+          if (changed(228)) id(heatpump_cfg_228_t_interval_h).publish_state(get_reg(228));
+          if (changed(229)) id(heatpump_cfg_229_dt1sh).publish_state(get_reg(229));
+          if (changed(230)) id(heatpump_cfg_230_dtsh).publish_state(get_reg(230));
+          if (changed(231)) id(heatpump_cfg_231_t4hmax).publish_state(get_reg(231));
+          if (changed(232)) id(heatpump_cfg_232_t4hmin).publish_state((int16_t)get_reg(232));
+          if (changed(233)) id(heatpump_cfg_233_t4_ibh_on).publish_state((int16_t)get_reg(233));
+          if (changed(234)) id(heatpump_cfg_234_dt1_ibh_on).publish_state(get_reg(234));
+          if (changed(235)) id(heatpump_cfg_235_t_ibh_delay).publish_state(get_reg(235));
+          if (changed(237)) id(heatpump_cfg_237_t4_ahs_on).publish_state((int16_t)get_reg(237));
+          if (changed(238)) id(heatpump_cfg_238_dt1_ahs_on).publish_state(get_reg(238));
+          if (changed(240)) id(heatpump_cfg_240_t_ahs_delay).publish_state(get_reg(240));
+          if (changed(241)) id(heatpump_cfg_241_t_dhwhp_max).publish_state(get_reg(241));
+          if (changed(242)) id(heatpump_cfg_242_t_dhwhp_restrict).publish_state(get_reg(242));
+          if (changed(243)) id(heatpump_cfg_243_t4autocmin).publish_state(get_reg(243));
+          if (changed(244)) id(heatpump_cfg_244_t4autohmax).publish_state(get_reg(244));
+          if (changed(245)) id(heatpump_cfg_245_t1s_h_a_h).publish_state(get_reg(245));
+          if (changed(246)) id(heatpump_cfg_246_t5s_h_a_dhw).publish_state(get_reg(246));
+          if (changed(255)) id(heatpump_cfg_255_t_dryup).publish_state(get_reg(255));
+          if (changed(256)) id(heatpump_cfg_256_t_highpeak).publish_state(get_reg(256));
+          if (changed(257)) id(heatpump_cfg_257_t_dryd).publish_state(get_reg(257));
+          if (changed(258)) id(heatpump_cfg_258_t_drypeak).publish_state(get_reg(258));
+          if (changed(259)) id(heatpump_cfg_259_t_firstfh).publish_state(get_reg(259));
+          if (changed(260)) id(heatpump_cfg_260_t1s_firstfh).publish_state(get_reg(260));
+          if (changed(261)) id(heatpump_cfg_261_t1setc1).publish_state(get_reg(261));
+          if (changed(262)) id(heatpump_cfg_262_t1setc2).publish_state(get_reg(262));
+          if (changed(263)) id(heatpump_cfg_263_t4c1).publish_state((int16_t)get_reg(263));
+          if (changed(264)) id(heatpump_cfg_264_t4c2).publish_state((int16_t)get_reg(264));
+          if (changed(265)) id(heatpump_cfg_265_t1seth1).publish_state(get_reg(265));
+          if (changed(266)) id(heatpump_cfg_266_t1seth2).publish_state(get_reg(266));
+          if (changed(267)) id(heatpump_cfg_267_t4h1).publish_state((int16_t)get_reg(267));
+          if (changed(268)) id(heatpump_cfg_268_t4h2).publish_state((int16_t)get_reg(268));
+          if (changed(271)) id(heatpump_cfg_271_t_delay_pump).publish_state(get_reg(271) * 2.0);
+
+          if (changed(269)) {
+            uint16_t reg269 = get_reg(269);
+            if (reg269 == 0) {
+              id(heatpump_power_input_limitation_type).publish_state("None");
+            } else {
+              id(heatpump_power_input_limitation_type).publish_state(std::to_string(reg269));
+            }
+          }
+
+          if (changed(272)) {
+            uint16_t reg272 = get_reg(272);
+            const char* emission_map[] = {"Underfloor Heating", "Fan Coil Unit", "Radiator", "Unknown"};
+            uint8_t z1h = reg272 & 0xF;
+            uint8_t z2h = (reg272 >> 4) & 0xF;
+            uint8_t z1c = (reg272 >> 8) & 0xF;
+            uint8_t z2c = (reg272 >> 12) & 0xF;
+            id(heatpump_zone_1_end_heating_mode_emission_type).publish_state(emission_map[z1h > 2 ? 3 : z1h]);
+            id(heatpump_zone_2_end_heating_mode_emission_type).publish_state(emission_map[z2h > 2 ? 3 : z2h]);
+            id(heatpump_zone_1_end_cooling_mode_emission_type).publish_state(emission_map[z1c > 2 ? 3 : z1c]);
+            id(heatpump_zone_2_end_cooling_mode_emission_type).publish_state(emission_map[z2c > 2 ? 3 : z2c]);
+          }
+
+          if (changed(273)) {
+            uint16_t reg273 = get_reg(273);
+            uint8_t solar_func = reg273 & 0xFF;
+            if (solar_func == 1) id(heatpump_solar_function_mode).publish_state("Solar + Heat Pump");
+            else if (solar_func == 2) id(heatpump_solar_function_mode).publish_state("Only Solar");
+            else id(heatpump_solar_function_mode).publish_state("No Function");
+            id(heatpump_deltatsol_temp_diff).publish_state(reg273 >> 8);
+          }
+
+          if (changed(274)) id(heatpump_enswitchpdc).publish_state(get_reg(274) & 0x01);
 
           // Active State Logic
-          if (id(heatpump_load_output_run).state) {
-            if (id(heatpump_status_bit_1_defrosting).state) id(heatpump_active_state).publish_state("Defrosting");
-            else if (id(heatpump_load_output_sv1).state) id(heatpump_active_state).publish_state("DHW");
-            else {
-              if (id(heatpump_operating_mode_text).state == "Heating") id(heatpump_active_state).publish_state("Heating");
-              else if (id(heatpump_operating_mode_text).state == "Cooling") id(heatpump_active_state).publish_state("Cooling");
-              else id(heatpump_active_state).publish_state("Idle");
+          if (changed(101) || changed(128) || changed(129)) {
+            if (id(heatpump_load_output_run).state) {
+              if (id(heatpump_status_bit_1_defrosting).state) id(heatpump_active_state).publish_state("Defrosting");
+              else if (id(heatpump_load_output_sv1).state) id(heatpump_active_state).publish_state("DHW");
+              else {
+                if (id(heatpump_operating_mode_text).state == "Heating") id(heatpump_active_state).publish_state("Heating");
+                else if (id(heatpump_operating_mode_text).state == "Cooling") id(heatpump_active_state).publish_state("Cooling");
+                else id(heatpump_active_state).publish_state("Idle");
+              }
+            } else {
+              id(heatpump_active_state).publish_state("Inactive");
             }
-
-          } else {
-            id(heatpump_active_state).publish_state("Inactive");
           }
+
+          // Remember published register values to avoid redundant publishes
+          last_pub = id(holding_registers);
