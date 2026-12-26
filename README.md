@@ -1,135 +1,130 @@
 # ESPHome Passive Modbus Monitor for Kaisai/Midea Heat Pumps
 
-This project provides a complete solution for passively monitoring Kaisai, Midea, and other rebranded air-to-water heat pumps via their Modbus RTU (RS485) interface. It uses an ESP32 and ESPHome to "sniff" the communication between the controller and the heat pump, allowing for seamless integration into Home Assistant without sending any active requests that could conflict with the main controller.
+This project provides a complete solution for passively monitoring **Kaisai**, **Midea**, and other rebranded air-to-water heat pumps via their **Modbus RTU (RS485)** interface. It uses an **ESP32** and **ESPHome** to passively "sniff" the communication between the network/wired controller and the heat pump, integrating over 100 sensors into Home Assistant without sending any active requests that could conflict with the main controller.
 
-This **"listen-only**" approach is highly stable and safe, as it never writes to the Modbus bus unless explicitly configured for active control.
+This **"listen-only"** approach is safe and non-intrusive, as the RS485 transceiver is hardware-locked in receive mode and never transmits on the bus.
 
-![My Installation](images/Picture_7.jpg)
-
+![Passive Modbus RTU Sniffer Wiring Diagram](images/wiring-diagram.svg)
 
 ## Features
 
-- **Passive Sniffing:** Reads all data without interfering with the heat pump's own controller.
-- **Full Entity Support:** Decodes a comprehensive list of over 100 sensors and parameters, from basic temperatures to advanced configuration settings.
-- **Intelligent Publishing:** Automatically detects the end of a data burst and publishes all updated values to Home Assistant at once, ensuring data consistency and efficiency.
-- **On-Demand Diagnostics:** Includes a switch in Home Assistant to enable verbose logging and an unknown-register-detection feature, making it easy to discover new Modbus registers.
-- **High Stability:** Designed for long-term, reliable operation with failsafe mechanisms and no reliance on active polling.
-- **Low-Cost Hardware:** Built with a standard ESP32 and a cheap RS485-to-TTL converter.
+- **Passive Listen-Only Sniffing:** Reads live Modbus traffic without interfering with the heat pump's own controller.
+- **Full Entity Support:** Decodes over 100 sensors and configuration parameters, from core temperatures and compressor frequency to COP, energy totals, and advanced installer settings (`[CFG]`).
+- **Resilient Synchronization & Auto-Recovery:** Half-duplex request/response matching with automatic timeout expiration, exception/write frame handling, buffer overflow protection, and automatic recovery after heat pump restarts or power outages.
+- **Intelligent Publishing:** Detects the end of each communication burst and publishes updated values to Home Assistant in a single batch.
+- **On-Demand Diagnostics:** Includes a Home Assistant switch (`DIA Activate diagnostics sensors`) to expose frame counters, match rate, raw hex frames, and unknown-register detection.
+- **Low-Cost Hardware:** Built with a standard ESP32 board and an inexpensive RS485-to-TTL converter.
 
 ## Hardware Requirements
 
 | Component | Quantity | Notes |
-| :--- | :--- | :--- |
-| ESP32 Development Board | 1 | A NodeMCU ESP32 DEVKITV1 was used, but any ESP32 board will work. |
-| RS485 to TTL Converter | 1 | A **MAX485** 3.3V/5V module [RS485 to TTL Converter](https://pl.aliexpress.com/w/wholesale-max485.html?g=y&SearchText=max485&sortType=total_tranpro_desc) .Other module may not work. |
-| Small Junction Box | 1 | To house the electronics safely. |
-| 5V DC Power Supply | 1 | A micro-USB phone charger is perfect. |
-| Jumper Wires | - | For connecting the components. |
-
-
+| :--- | :---: | :--- |
+| **ESP32 Development Board** | 1 | NodeMCU ESP32 DevKit V1 was used; any ESP32 board with UART2 (`GPIO 16`) will work. |
+| **RS485-to-TTL Converter** | 1 | A **MAX485** module ([search on AliExpress](https://pl.aliexpress.com/w/wholesale-max485.html?g=y&SearchText=max485&sortType=total_tranpro_desc)) or a 3.3V-native **MAX3485 / SP3485** module *(recommended for highest reliability after power outages)*. |
+| **Small Junction Box** | 1 | Optional enclosure to house the ESP32 and RS485 board safely. |
+| **5V DC Power Supply** | 1 | A standard micro-USB phone charger. |
+| **Jumper Wires** | - | For connecting the ESP32, RS485 module, and Modbus terminals. |
 
 ## Hardware Assembly & Wiring
 
-The assembly involves connecting the ESP32 to the RS485 converter and then tapping into the heat pump's Modbus communication lines in parallel.
+> **⚠️ Safety Warning:** You are working near your heat pump's control electronics and 230V mains terminals. **Always disconnect power to the heat pump and network module** before making any wiring connections. Proceed at your own risk.
 
-**⚠️ Disclaimer:** You are working with your heat pump's control electronics. Proceed at your own risk. Ensure the heat pump is powered off before making any connections.
+### Pin Connections
 
-### Wiring Diagram
-
-The key is to connect the `A` and `B` lines from the heat pump's network module to the `A` and `B` terminals on the RS485 converter. Polarity matters, but if it doesn't work the first time, simply swap the A and B wires.
-
-**ESP32 <-> RS485 to TTL Module:**
+**ESP32 ↔ RS485-to-TTL Module:**
 
 | ESP32 Pin | RS485 Module Pin | Description |
 | :--- | :--- | :--- |
+| `3V3` | `VCC` | 3.3V Power |
 | `GND` | `GND` | Ground |
-| `Vout` (3V) | `VCC` | 3V Power |
-| `GPIO 16` (RX2) | `RO` | Receiver Output (Data from bus to ESP32) |
-| *Not Connected* | `DI` | Driver Input (Not used in passive mode) |
-| `GND` | `DE` | Driver Enable Connected to GND |
-| `GND` | `RE` | Receiver Enable Connected to GND|
+| `GPIO 16` (`RX2`) | `RO` | Receiver Output (Data from bus to ESP32) |
+| *Not Connected* | `DI` | Driver Input (Left unconnected in passive mode) |
+| `GND` | `DE` | Driver Enable tied to `GND` (disables transmitter) |
+| `GND` | `RE` | Receiver Enable tied to `GND` (enables receiver permanently) |
 
+**RS485 Module ↔ Heat Pump Network Module (Parallel Tap):**
 
-**RS485 Module <-> Heat Pump Network Module (e.g., Kaisai):**
+| RS485 Module Terminal | Heat Pump Terminal | Notes |
+| :--- | :--- | :--- |
+| `A` | `H2` | Tap in parallel — keep existing bus wires connected |
+| `B` | `H1` | If no data is received, swap `A` and `B` |
 
+### Important: Remove the 120Ω Termination Resistor (`R7`)
 
-| RS485 Module Terminal | Heat Pump Terminal | 
-| :--- | :--- | 
-| `A` | `H2` | 
-| `B` | `H1` | 
+Most MAX485 breakout boards come with a **120Ω termination resistor (`R7`)** soldered across lines `A` and `B`. Bus termination should only exist at the two physical ends of an RS485 line. Because this sniffer taps into the middle of the existing bus, **desolder `R7`** to avoid distorting the Modbus signal.
 
-Most RS485 modules include a 120Ω termination resistor (often labeled R7) soldered onto the board. This resistor is only needed at the two physical ends of a Modbus bus. Since this sniffer is being connected in the middle of the bus, you must remove this resistor. De-soldering R7 will prevent it from interfering with the existing bus communication.
+### Hardware Reference
 
-![My Installation](images/Picture_8.jpg)
+| Kaisai / Midea Network Module | MAX485 Module (`R7` Removed) |
+| :---: | :---: |
+| <img src="images/kaisai-network-module.jpg" alt="Kaisai Network Module" height="360"/> | <img src="images/max485-module.jpg" alt="MAX485 Module with R7 removed" height="360"/> |
 
-### Installation Photos
+**Kaisai Network Module Terminal Block (`H2` / `H1`):**
 
-Here is how the final assembly looks in practice.
-
-1.  **The Electronics:** The ESP32 board connected to the RS485-to-TTL converter.
-2.  **Kaisai Network Module:** The RS485 `A` and `B` terminals where the sniffer is connected in parallel.
-3.  **The RS485 Converter:** Close-up of the converter module with wires attached.
-![My Installation](images/Picture_1.jpg)
-![My Installation](images/Picture_6.jpg)
-![My Installation](images/Picture_5.jpg)
-![My Installation](images/Picture_2.jpg)
+![Kaisai Modbus Terminal Block](images/kaisai-terminals.jpg)
 
 ## Software Setup
 
-This project uses **ESPHome**. You will need a running Home Assistant instance with the ESPHome add-on.
+This project uses **ESPHome**. You will need a running Home Assistant instance with the ESPHome add-on (or standalone ESPHome CLI).
 
-1.  **Create `secrets.yaml`:**
-    In your ESPHome configuration directory, create a file named `secrets.yaml` and add your Wi-Fi credentials:
-    ```yaml
-    wifi_ssid: "YourWiFi_SSID"
-    wifi_password: "YourWiFi_Password"
-    ```
+1. **Create `secrets.yaml`:**
+   In your ESPHome configuration directory, ensure `secrets.yaml` contains your Wi-Fi credentials:
+   ```yaml
+   wifi_ssid: "YourWiFi_SSID"
+   wifi_password: "YourWiFi_Password"
+   ```
 
-2.  **Create New ESPHome Device:**
-    - In the ESPHome dashboard, create a new device and name it `heatpump-monitor`.
-    - When prompted, choose the ESP32 board type.
-    - Skip the basic installation and click "EDIT" to open the YAML configuration file.
+2. **Create a New ESPHome Device:**
+   - In the ESPHome dashboard, create a new device named `heatpump-monitor`.
+   - Select the **ESP32** board type.
+   - Skip the basic installation and click **EDIT** to open the YAML configuration.
 
-3.  **Copy the Configuration:**
-    - Copy the entire content of the `heatpump-monitor.yaml` file from this repository.
-    - Paste it into the ESPHome editor, completely replacing the default content.
+3. **Copy the Configuration:**
+   - Copy the full contents of [`heatpump-monitor.yaml`](heatpump-monitor.yaml) from this repository and paste it into the ESPHome editor, replacing the default content.
 
-4.  **Install:**
-    - Click "SAVE", then "INSTALL".
-    - For the first-time installation, choose "Plug into this computer" and follow the prompts to flash the device via a USB cable.
-    - After the first flash, all subsequent updates can be done "Wirelessly" (OTA).
+4. **Install:**
+   - Click **SAVE**, then **INSTALL**.
+   - For the first flash, connect the ESP32 via USB. All future updates can be installed wirelessly (OTA).
 
-![ESP Home device http server ](images/Picture_11.jpg)
+![ESPHome Web Server Interface](images/esphome-webui.jpg)
 
 ## Usage in Home Assistant
 
-Once the device is flashed and running, Home Assistant should automatically discover it.
-1.  Go to **Settings -> Devices & Services**. A new "ESPHome" device should be discovered.
-2.  Click **CONFIGURE** and **SUBMIT** to add it to Home Assistant.
-3.  All sensors and controls will be available with the prefix `heatpump_monitor`.
+Once flashed and connected to Wi-Fi, Home Assistant will automatically discover the device:
+1. Go to **Settings → Devices & Services**.
+2. Click **CONFIGURE** and **SUBMIT** on the discovered ESPHome device.
+3. All entities will appear with the `heatpump_monitor` prefix.
 
 ### Diagnostics
 
-A special switch named `DIA Activate diagnostics sensors` is included. When you turn this on:
-- Detailed statistics about the Modbus communication (request/response/match counts) become visible.
-- The system will start logging any Modbus requests for registers that are not yet decoded in the configuration file. Check the ESPHome device logs to see these warnings. This is a powerful tool for discovering new parameters!
+Toggle the **`DIA Activate diagnostics sensors`** switch in Home Assistant to enable:
+- Live Modbus statistics (`DIA Request Counter`, `DIA Response Counter`, `DIA Matched Frames`, and match rate in `DIA Sniffer Status`).
+- Raw hex preview of the last request and response (`DIA Last Request`, `DIA Last Response`).
+- Automatic logging of any unknown Modbus register queries in the ESPHome logs (useful for discovering additional registers).
 
-## How It Works (A Brief Technical Overview)
+## How It Works (Technical Overview)
 
-The core of this project is a C++ lambda function within ESPHome's `interval` component that runs every 10 milliseconds.
-1.  **Buffering:** A fast `1ms` interval reads every available byte from the UART into a `frame_buffer`.
-2.  **Frame Detection:** The `10ms` loop inspects the buffer, looking for valid Modbus RTU frames (both requests and responses) by checking the device address, function code, and CRC checksum.
-3.  **Data Storage:** When a valid response from the heat pump (address `0x01`) is matched with a preceding request, the data from the response is stored in a global `std::map` called `holding_registers`, mapping register addresses to their values.
-4.  **Intelligent Publishing:** After successfully matching a frame, a `publish_pending` flag is set. A separate `1s` interval checks this flag. If the flag is set AND there has been a 1-second silence on the bus (indicating the end of a communication burst), it triggers a script.
-5.  **Script Execution:** The `publish_all_states` script reads all values from the `holding_registers` map, performs necessary calculations (e.g., for signed temperatures or bitmasking), and publishes the state for every entity to Home Assistant.
+The sniffer runs inside ESPHome using lightweight C++ lambdas:
+1. **UART Buffering (`1ms` interval):** Reads incoming bytes from `UART2` (`9600 8N1`) into `frame_buffer` with a built-in maximum size guard to prevent stalls from bus noise.
+2. **Frame Decoding (`10ms` interval):** Scans the buffer for valid Modbus RTU frames (`CRC16` verified), handling read requests (`0x03`/`0x04`), responses, exception frames (`0x83`/`0x84`), and write frames (`0x06`/`0x10`).
+3. **Half-Duplex Request/Response Matching:** Stores only the single most recent active request (`address`, `function`, `start_addr`, `reg_count`, `timestamp`). A new request replaces any timed-out previous request, and a response is accepted only if it arrives within `1000 ms` with a matching function code and exact `byte_count == reg_count * 2`. This prevents queue desynchronization when the heat pump restarts.
+4. **Watchdog & Auto-Recovery:** Automatically clears stale buffers and pending request state if the bus goes silent or produces framing noise during a heat pump power cycle.
+5. **Burst Publishing (`1s` interval):** Once new data is matched and the bus goes quiet for `1s` (rate-limited to at most once every `15s`), the `publish_all_states` script updates all Home Assistant entities at once.
 
-This event-driven approach is far more efficient and robust than fixed-interval polling.
+## Troubleshooting
+
+- **No frames received (`Req: 0 / Resp: 0`):**
+  - Swap the `A` and `B` wires on the RS485 terminal.
+  - Verify `DE` and `RE` are tied to `GND`, `RO` goes to `GPIO 16`, and `R7` (120Ω) has been removed.
+- **Communication stops after a heat pump power outage:**
+  - Make sure you are running the latest `heatpump-monitor.yaml` with half-duplex request tracking and auto-recovery.
+  - If diagnostics show `0` new bytes arriving after a power transient, your 5V MAX485 may be latching up when powered from 3.3V — switch to a 3.3V-native **MAX3485 / SP3485** module (or power MAX485 from 5V with a voltage divider on `RO → GPIO 16`).
 
 ## Credits
 
-- This project was developed by [TheMiniatureGamer].
-- The sniffing logic and approach were inspired by various online resources, including  https://github.com/Mosibi/Midea-heat-pump-ESPHome.
+- Developed by **TheMiniatureGamer**.
+- Sniffing approach and register mappings inspired by community resources, including [Mosibi/Midea-heat-pump-ESPHome](https://github.com/Mosibi/Midea-heat-pump-ESPHome).
 
 ## License
 
-This project is licensed under the MIT License. See the `LICENSE` file for details.
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.

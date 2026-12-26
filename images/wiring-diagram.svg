@@ -1,0 +1,284 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 690" width="1200" height="690" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <!-- Subtle drop shadow for cards and boards -->
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.10"/>
+    </filter>
+    <!-- Arrowhead for data flow -->
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Card Background (looks crisp on both GitHub Light and Dark themes) -->
+  <rect x="8" y="8" width="1184" height="674" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2"/>
+
+  <!-- Header Banner -->
+  <rect x="8" y="8" width="1184" height="76" rx="16" fill="#0F172A"/>
+  <rect x="8" y="64" width="1184" height="20" fill="#0F172A"/>
+  <text x="36" y="42" fill="#FFFFFF" font-size="22" font-weight="700">Passive Modbus RTU Sniffer — Hardware Wiring Diagram</text>
+  <text x="36" y="66" fill="#94A3B8" font-size="13.5">ESP32 DevKit V1  ↔  MAX485 (RS485-to-TTL, Listen-Only)  ↔  Kaisai / Midea Heat Pump Modbus Bus (H1 / H2)</text>
+
+  <!-- Listen-Only Badge in Header -->
+  <rect x="978" y="26" width="186" height="36" rx="18" fill="#1E293B" stroke="#38BDF8" stroke-width="1.5"/>
+  <circle cx="998" cy="44" r="5" fill="#22C55E"/>
+  <text x="1012" y="49" fill="#E2E8F0" font-size="13" font-weight="600">PASSIVE RX ONLY</text>
+
+  <!-- =================================================================== -->
+  <!-- 1. ESP32 DEVKIT V1 (LEFT)                                           -->
+  <!-- =================================================================== -->
+  <g filter="url(#shadow)">
+    <!-- PCB Body -->
+    <rect x="44" y="130" width="236" height="390" rx="12" fill="#1E293B" stroke="#0F172A" stroke-width="2"/>
+    <!-- Mounting Holes -->
+    <circle cx="60" cy="146" r="5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5"/>
+    <circle cx="264" cy="146" r="5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5"/>
+    <circle cx="60" cy="504" r="5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5"/>
+    <circle cx="264" cy="504" r="5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5"/>
+
+    <!-- PCB Antenna Trace Area -->
+    <rect x="104" y="136" width="116" height="28" rx="4" fill="#0F172A" stroke="#334155" stroke-width="1"/>
+    <path d="M 116 156 L 116 144 L 128 144 L 128 156 L 140 156 L 140 144 L 152 144 L 152 156 L 164 156 L 164 144 L 176 144 L 176 156 L 188 156 L 188 144 L 200 144 L 200 156 L 208 156" fill="none" stroke="#D97706" stroke-width="2"/>
+
+    <!-- ESP-WROOM-32 Metal Shield -->
+    <rect x="92" y="170" width="140" height="122" rx="6" fill="#CBD5E1" stroke="#64748B" stroke-width="1.5"/>
+    <text x="162" y="218" text-anchor="middle" fill="#0F172A" font-size="14" font-weight="700">ESP-WROOM-32</text>
+    <text x="162" y="238" text-anchor="middle" fill="#475569" font-size="11.5" font-weight="600">ESP32 DevKit V1</text>
+    <text x="162" y="258" text-anchor="middle" fill="#64748B" font-size="10.5">UART2 • 9600 8N1</text>
+
+    <!-- EN & BOOT Buttons -->
+    <rect x="86" y="458" width="32" height="22" rx="4" fill="#475569" stroke="#94A3B8" stroke-width="1"/>
+    <text x="102" y="473" text-anchor="middle" fill="#E2E8F0" font-size="9" font-weight="700">EN</text>
+    <rect x="206" y="458" width="36" height="22" rx="4" fill="#475569" stroke="#94A3B8" stroke-width="1"/>
+    <text x="224" y="473" text-anchor="middle" fill="#E2E8F0" font-size="9" font-weight="700">BOOT</text>
+
+    <!-- Micro-USB Port -->
+    <rect x="134" y="502" width="56" height="24" rx="3" fill="#94A3B8" stroke="#475569" stroke-width="1.5"/>
+    <text x="162" y="518" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="700">5V USB</text>
+
+    <!-- Left Pin Header (decorative) -->
+    <rect x="52" y="195" width="14" height="240" rx="2" fill="#0F172A"/>
+    <g fill="#EAB308">
+      <circle cx="59" cy="212" r="2.8"/><circle cx="59" cy="232" r="2.8"/><circle cx="59" cy="252" r="2.8"/>
+      <circle cx="59" cy="272" r="2.8"/><circle cx="59" cy="292" r="2.8"/><circle cx="59" cy="312" r="2.8"/>
+      <circle cx="59" cy="332" r="2.8"/><circle cx="59" cy="352" r="2.8"/><circle cx="59" cy="372" r="2.8"/>
+      <circle cx="59" cy="392" r="2.8"/><circle cx="59" cy="412" r="2.8"/>
+    </g>
+
+    <!-- Right Pin Header (active pins) -->
+    <rect x="258" y="195" width="14" height="240" rx="2" fill="#0F172A"/>
+    <g fill="#64748B">
+      <circle cx="265" cy="212" r="2.8"/><circle cx="265" cy="232" r="2.8"/><circle cx="265" cy="252" r="2.8"/>
+      <circle cx="265" cy="272" r="2.8"/><circle cx="265" cy="292" r="2.8"/><circle cx="265" cy="312" r="2.8"/>
+      <circle cx="265" cy="332" r="2.8"/><circle cx="265" cy="352" r="2.8"/><circle cx="265" cy="372" r="2.8"/>
+      <circle cx="265" cy="392" r="2.8"/><circle cx="265" cy="412" r="2.8"/>
+    </g>
+
+    <!-- Highlighted ESP32 Pins -->
+    <!-- 3V3 -->
+    <rect x="190" y="298" width="64" height="24" rx="4" fill="#DC2626"/>
+    <text x="222" y="314" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700">3V3</text>
+    <circle cx="265" cy="310" r="5" fill="#EF4444" stroke="#FFFFFF" stroke-width="1.5"/>
+
+    <!-- GND -->
+    <rect x="190" y="338" width="64" height="24" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="1"/>
+    <text x="222" y="354" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700">GND</text>
+    <circle cx="265" cy="350" r="5" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.5"/>
+
+    <!-- GPIO16 (RX2) -->
+    <rect x="148" y="394" width="106" height="24" rx="4" fill="#2563EB"/>
+    <text x="201" y="410" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">GPIO 16 (RX2)</text>
+    <circle cx="265" cy="406" r="5" fill="#3B82F6" stroke="#FFFFFF" stroke-width="1.5"/>
+  </g>
+  <text x="162" y="114" text-anchor="middle" fill="#0F172A" font-size="15" font-weight="700">1. ESP32 Board</text>
+  <text x="162" y="544" text-anchor="middle" fill="#64748B" font-size="12">Powered via 5V USB charger</text>
+
+  <!-- =================================================================== -->
+  <!-- 2. MAX485 RS485-TO-TTL MODULE (CENTER)                              -->
+  <!-- =================================================================== -->
+  <g filter="url(#shadow)">
+    <!-- Blue PCB -->
+    <rect x="478" y="176" width="248" height="296" rx="10" fill="#1D4ED8" stroke="#1E3A8A" stroke-width="2"/>
+
+    <!-- Left Header Block (TTL Side) -->
+    <rect x="484" y="198" width="16" height="252" rx="2" fill="#0F172A"/>
+
+    <!-- Pin labels inside MAX485 PCB -->
+    <!-- VCC -->
+    <circle cx="492" cy="224" r="5" fill="#EF4444" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="508" y="229" fill="#FFFFFF" font-size="12" font-weight="700">VCC</text>
+
+    <!-- GND -->
+    <circle cx="492" cy="268" r="5" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="508" y="273" fill="#FFFFFF" font-size="12" font-weight="700">GND</text>
+
+    <!-- DE -->
+    <circle cx="492" cy="310" r="5" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="508" y="315" fill="#FFFFFF" font-size="12" font-weight="700">DE</text>
+
+    <!-- RE -->
+    <circle cx="492" cy="350" r="5" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="508" y="355" fill="#FFFFFF" font-size="12" font-weight="700">RE</text>
+
+    <!-- RO -->
+    <circle cx="492" cy="406" r="5" fill="#3B82F6" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="508" y="411" fill="#FFFFFF" font-size="12" font-weight="700">RO</text>
+
+    <!-- DI (Not Connected) -->
+    <circle cx="492" cy="442" r="5" fill="#64748B" stroke="#CBD5E1" stroke-width="1.5"/>
+    <text x="508" y="447" fill="#93C5FD" font-size="12" font-weight="700">DI</text>
+
+    <!-- MAX485 IC (U1) -->
+    <rect x="544" y="286" width="56" height="72" rx="4" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
+    <circle cx="554" cy="296" r="3" fill="#475569"/>
+    <text x="572" y="321" text-anchor="middle" fill="#E2E8F0" font-size="10.5" font-weight="700">MAX485</text>
+    <text x="572" y="338" text-anchor="middle" fill="#94A3B8" font-size="9.5">U1</text>
+
+    <!-- SMD Resistors R5, R6, R7 (120Ω) -->
+    <rect x="614" y="200" width="22" height="10" rx="1.5" fill="#0F172A" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="625" y="195" text-anchor="middle" fill="#BFDBFE" font-size="9.5" font-weight="600">R5</text>
+
+    <rect x="614" y="226" width="22" height="10" rx="1.5" fill="#0F172A" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="625" y="221" text-anchor="middle" fill="#BFDBFE" font-size="9.5" font-weight="600">R6</text>
+
+    <!-- R7 Highlighted for Removal -->
+    <rect x="606" y="244" width="38" height="32" rx="4" fill="#7F1D1D" fill-opacity="0.55" stroke="#FCA5A5" stroke-width="1.5" stroke-dasharray="4 2"/>
+    <rect x="614" y="258" width="22" height="10" rx="1.5" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+    <text x="625" y="254" text-anchor="middle" fill="#FEF08A" font-size="10" font-weight="800">R7</text>
+    <!-- Red X over R7 -->
+    <line x1="614" y1="256" x2="636" y2="270" stroke="#EF4444" stroke-width="2.5"/>
+    <line x1="636" y1="256" x2="614" y2="270" stroke="#EF4444" stroke-width="2.5"/>
+
+    <!-- Green 2-pin Screw Terminal (RS485 Side) -->
+    <rect x="676" y="244" width="44" height="152" rx="4" fill="#16A34A" stroke="#14532D" stroke-width="1.5"/>
+    <!-- Terminal A -->
+    <circle cx="698" cy="284" r="13" fill="#CBD5E1" stroke="#334155" stroke-width="1.5"/>
+    <line x1="690" y1="276" x2="706" y2="292" stroke="#475569" stroke-width="2.5"/>
+    <text x="664" y="289" text-anchor="end" fill="#FFFFFF" font-size="13" font-weight="800">A</text>
+    <!-- Terminal B -->
+    <circle cx="698" cy="356" r="13" fill="#CBD5E1" stroke="#334155" stroke-width="1.5"/>
+    <line x1="690" y1="348" x2="706" y2="364" stroke="#475569" stroke-width="2.5"/>
+    <text x="664" y="361" text-anchor="end" fill="#FFFFFF" font-size="13" font-weight="800">B</text>
+  </g>
+  <text x="602" y="114" text-anchor="middle" fill="#0F172A" font-size="15" font-weight="700">2. RS485-to-TTL Module</text>
+
+  <!-- R7 Callout Box above MAX485 -->
+  <rect x="508" y="128" width="234" height="34" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="625" y="149" text-anchor="middle" fill="#991B1B" font-size="12" font-weight="700">✕ REMOVE R7 (120Ω resistor)</text>
+  <path d="M 656 162 L 656 258 L 646 258" fill="none" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-red)"/>
+
+  <!-- DI Not Connected Callout -->
+  <rect x="296" y="454" width="166" height="28" rx="6" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/>
+  <text x="379" y="472" text-anchor="middle" fill="#991B1B" font-size="11.5" font-weight="700">DI: NOT CONNECTED</text>
+  <path d="M 487 442 L 430 442 L 430 454" fill="none" stroke="#DC2626" stroke-width="1.5" stroke-dasharray="3 2"/>
+
+  <!-- =================================================================== -->
+  <!-- 3. KAISAI / MIDEA NETWORK MODULE (RIGHT)                            -->
+  <!-- =================================================================== -->
+  <g filter="url(#shadow)">
+    <!-- Enclosure -->
+    <rect x="904" y="130" width="252" height="390" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2"/>
+    <!-- Top Accent Header -->
+    <rect x="904" y="130" width="252" height="62" rx="12" fill="#1E3A8A"/>
+    <rect x="904" y="172" width="252" height="20" fill="#1E3A8A"/>
+    <text x="1030" y="159" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800" letter-spacing="1">KAISAI / MIDEA</text>
+    <text x="1030" y="180" text-anchor="middle" fill="#BFDBFE" font-size="11.5">Network / Controller Module</text>
+
+    <!-- MODBUS Terminal Section -->
+    <text x="1030" y="222" text-anchor="middle" fill="#334155" font-size="12.5" font-weight="700">MODBUS TERMINAL BLOCK</text>
+
+    <!-- Green Terminal Block -->
+    <rect x="928" y="238" width="204" height="164" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.5"/>
+
+    <!-- H2 Terminal -->
+    <rect x="944" y="258" width="172" height="50" rx="6" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.5"/>
+    <circle cx="968" cy="283" r="12" fill="#CBD5E1" stroke="#334155" stroke-width="1.5"/>
+    <line x1="961" y1="276" x2="975" y2="290" stroke="#475569" stroke-width="2"/>
+    <text x="994" y="280" fill="#0F172A" font-size="14" font-weight="800">H2</text>
+    <text x="994" y="298" fill="#64748B" font-size="11">RS485 Data (+ / A)</text>
+
+    <!-- H1 Terminal -->
+    <rect x="944" y="330" width="172" height="50" rx="6" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.5"/>
+    <circle cx="968" cy="355" r="12" fill="#CBD5E1" stroke="#334155" stroke-width="1.5"/>
+    <line x1="961" y1="348" x2="975" y2="362" stroke="#475569" stroke-width="2"/>
+    <text x="994" y="352" fill="#0F172A" font-size="14" font-weight="800">H1</text>
+    <text x="994" y="370" fill="#64748B" font-size="11">RS485 Data (− / B)</text>
+
+    <!-- Parallel Tap Notice Box -->
+    <rect x="928" y="422" width="204" height="78" rx="8" fill="#FEFCE8" stroke="#EAB308" stroke-width="1.5"/>
+    <text x="1030" y="445" text-anchor="middle" fill="#854D0E" font-size="12" font-weight="700">⚡ PARALLEL TAP ONLY</text>
+    <text x="1030" y="465" text-anchor="middle" fill="#713F12" font-size="11">Keep existing heat pump wires</text>
+    <text x="1030" y="482" text-anchor="middle" fill="#713F12" font-size="11">connected to H1 &amp; H2!</text>
+  </g>
+  <text x="1030" y="114" text-anchor="middle" fill="#0F172A" font-size="15" font-weight="700">3. Heat Pump Modbus Bus</text>
+  <text x="1030" y="544" text-anchor="middle" fill="#64748B" font-size="12">Turn off heat pump power before wiring</text>
+
+  <!-- =================================================================== -->
+  <!-- WIRES: ESP32 <-> MAX485                                             -->
+  <!-- =================================================================== -->
+  <!-- 3V3 -> VCC (Red) -->
+  <path d="M 270 310 L 336 310 L 336 224 L 487 224" fill="none" stroke="#DC2626" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="352" y="210" width="96" height="22" rx="4" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+  <text x="400" y="225" text-anchor="middle" fill="#B91C1C" font-size="11" font-weight="700">3.3V Power</text>
+
+  <!-- GND -> GND + DE + RE (Black/Dark Slate) -->
+  <path d="M 270 350 L 396 350 L 396 268 L 487 268" fill="none" stroke="#1E293B" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Branch to DE -->
+  <path d="M 396 310 L 487 310" fill="none" stroke="#1E293B" stroke-width="3.5"/>
+  <!-- Branch to RE -->
+  <path d="M 396 350 L 487 350" fill="none" stroke="#1E293B" stroke-width="3.5"/>
+  <!-- Junction Dots -->
+  <circle cx="396" cy="310" r="4.5" fill="#1E293B"/>
+  <circle cx="396" cy="350" r="4.5" fill="#1E293B"/>
+  <!-- Label for DE+RE+GND bridge -->
+  <rect x="330" y="316" width="128" height="26" rx="4" fill="#F1F5F9" stroke="#64748B" stroke-width="1"/>
+  <text x="394" y="333" text-anchor="middle" fill="#0F172A" font-size="10.5" font-weight="700">GND + DE + RE tied</text>
+
+  <!-- RO -> GPIO 16 (RX2) (Blue, with directional arrow) -->
+  <path d="M 487 406 L 284 406" fill="none" stroke="#2563EB" stroke-width="3.5" marker-end="url(#arrow-blue)"/>
+  <rect x="326" y="392" width="124" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="388" y="408" text-anchor="middle" fill="#1D4ED8" font-size="11" font-weight="700">← RX Data Only</text>
+
+  <!-- =================================================================== -->
+  <!-- WIRES: MAX485 <-> KAISAI H2 / H1                                    -->
+  <!-- =================================================================== -->
+  <!-- A -> H2 (Orange/Amber) -->
+  <path d="M 712 284 L 955 284" fill="none" stroke="#EA580C" stroke-width="4"/>
+  <rect x="772" y="269" width="102" height="26" rx="4" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1.2"/>
+  <text x="823" y="286" text-anchor="middle" fill="#C2410C" font-size="11.5" font-weight="700">A  ↔  H2</text>
+
+  <!-- B -> H1 (Teal/Green) -->
+  <path d="M 712 356 L 955 356" fill="none" stroke="#0D9488" stroke-width="4"/>
+  <rect x="772" y="341" width="102" height="26" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+  <text x="823" y="358" text-anchor="middle" fill="#0F766E" font-size="11.5" font-weight="700">B  ↔  H1</text>
+
+  <!-- Swap note between A/B wires -->
+  <text x="823" y="324" text-anchor="middle" fill="#64748B" font-size="10.5" font-style="italic">(if no data, swap A &amp; B)</text>
+
+  <!-- =================================================================== -->
+  <!-- BOTTOM LEGEND / KEY ASSEMBLY NOTES                                  -->
+  <!-- =================================================================== -->
+  <!-- Card 1 -->
+  <rect x="44" y="570" width="352" height="90" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="62" y="595" fill="#0F172A" font-size="13" font-weight="700">① Safe Listen-Only Mode</text>
+  <text x="62" y="616" fill="#475569" font-size="11.5">Tying DE and RE to GND forces the RS485</text>
+  <text x="62" y="633" fill="#475569" font-size="11.5">transceiver into permanent Receive mode.</text>
+  <text x="62" y="650" fill="#475569" font-size="11.5">Leaving DI disconnected prevents bus writes.</text>
+
+  <!-- Card 2 -->
+  <rect x="424" y="570" width="352" height="90" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="442" y="595" fill="#991B1B" font-size="13" font-weight="700">② Remove 120Ω Resistor (R7)</text>
+  <text x="442" y="616" fill="#475569" font-size="11.5">Most MAX485 boards include a 120Ω bus</text>
+  <text x="442" y="633" fill="#475569" font-size="11.5">terminator (R7). Desolder it so tapping the</text>
+  <text x="442" y="650" fill="#475569" font-size="11.5">middle of the bus does not distort signals.</text>
+
+  <!-- Card 3 -->
+  <rect x="804" y="570" width="352" height="90" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="822" y="595" fill="#0F172A" font-size="13" font-weight="700">③ 3.3V Hardware Tip</text>
+  <text x="822" y="616" fill="#475569" font-size="11.5">Standard MAX485 is a 5V chip (works at 3.3V</text>
+  <text x="822" y="633" fill="#475569" font-size="11.5">in most setups). For highest reliability after</text>
+  <text x="822" y="650" fill="#475569" font-size="11.5">power outages, use a 3.3V MAX3485/SP3485.</text>
+</svg>

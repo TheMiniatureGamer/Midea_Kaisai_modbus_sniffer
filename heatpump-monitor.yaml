@@ -40,7 +40,7 @@ wifi:
 
 captive_portal:
 
-# === Global Variables (from the working version) ===
+# === Global Variables ===
 globals:
   - id: frame_buffer
     type: std::vector<uint8_t>
@@ -49,9 +49,34 @@ globals:
     type: uint32_t
     restore_value: no
     initial_value: '0'
-  - id: pending_requests
-    type: std::vector<uint16_t>
+  - id: last_valid_frame_millis
+    type: uint32_t
     restore_value: no
+    initial_value: '0'
+  - id: has_pending_req
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: pending_req_addr
+    type: uint8_t
+    restore_value: no
+    initial_value: '0'
+  - id: pending_req_func
+    type: uint8_t
+    restore_value: no
+    initial_value: '0'
+  - id: pending_req_start
+    type: uint16_t
+    restore_value: no
+    initial_value: '0'
+  - id: pending_req_count
+    type: uint16_t
+    restore_value: no
+    initial_value: '0'
+  - id: pending_req_millis
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
   - id: holding_registers
     type: std::map<uint16_t, uint16_t>
     restore_value: no
@@ -80,12 +105,13 @@ globals:
     restore_value: yes
     initial_value: 'false' # Diagnostics are disabled by default
 
-# === UART configuration (from working version) ===
+# === UART configuration ===
 uart:
   id: mod_bus
   rx_pin: 16
   baud_rate: 9600
   stop_bits: 1
+  rx_buffer_size: 512
 
 # ===================================================================
 #   Entity Definitions (FULL LIST)
@@ -925,34 +951,56 @@ text_sensor:
     id: heatpump_active_state
 
 # ===================================================================
-#   Main Sniffer Logic (RELIABLE VERSION)
+#   Main Sniffer Logic (HALF-DUPLEX WITH AUTO-RECOVERY)
 # ===================================================================
 interval:
   # --- Fast data download from the bus to the buffer ---
   - interval: 1ms
     then:
       - lambda: |-
+          const size_t MAX_FRAME_BUFFER = 512;
           uint8_t byte;
           while (id(mod_bus).available()) {
             if (id(mod_bus).read_byte(&byte)) {
-              // Dodajemy bajt do bufora tylko jeśli nie jest to zerowy bajt na początku pustego bufora
+              // Ignore leading 0x00 noise bytes when buffer is empty
               if (!id(frame_buffer).empty() || byte != 0x00) {
+                if (id(frame_buffer).size() >= MAX_FRAME_BUFFER) {
+                  // Prevent unbounded growth during continuous bus noise / power glitch
+                  id(frame_buffer).clear();
+                  id(has_pending_req) = false;
+                  ESP_LOGW("modbus_sniffer", "frame_buffer overflow (>512B) - cleared to recover sync");
+                }
                 id(frame_buffer).push_back(byte);
                 id(last_byte_millis) = millis();
               }
             }
           }
           
-  # --- Processing frames from the buffer---
+  # --- Processing frames from the buffer ---
   - interval: 10ms
     then:
       - lambda: |-
-          // Nie przetwarzaj, jeśli bufor jest pusty lub ostatni bajt przyszedł zbyt niedawno
-          if (id(frame_buffer).empty() || (millis() - id(last_byte_millis) < 8)) {
+          const uint32_t REQ_TIMEOUT_MS = 1000;
+          uint32_t now = millis();
+
+          // Expire stale pending request (e.g. heat pump powered off / restarting)
+          if (id(has_pending_req) && (now - id(pending_req_millis) > REQ_TIMEOUT_MS)) {
+            ESP_LOGD("modbus_sniffer", "Pending request timed out (start=%u, count=%u) - resetting state",
+                     id(pending_req_start), id(pending_req_count));
+            id(has_pending_req) = false;
+          }
+
+          auto& buffer = id(frame_buffer);
+          if (buffer.empty()) {
             return;
           }
 
-          // Funkcja pomocnicza do obliczania CRC16
+          // Wait for inter-frame gap (8ms), unless buffer is getting large (>=256B) due to continuous traffic/noise
+          if ((now - id(last_byte_millis) < 8) && (buffer.size() < 256)) {
+            return;
+          }
+
+          // CRC16 (Modbus RTU)
           auto calc_crc = [](const std::vector<uint8_t>& data, size_t len) -> uint16_t {
             uint16_t crc = 0xFFFF;
             for (size_t i = 0; i < len; i++) {
@@ -965,7 +1013,7 @@ interval:
             return crc;
           };
 
-          // Funkcja pomocnicza do konwersji danych na string HEX
+          // Helper to format frame bytes as HEX string
           auto to_hex = [](const std::vector<uint8_t>& data, size_t len) -> std::string {
             std::string result = "";
             for (size_t i = 0; i < len; i++) {
@@ -976,15 +1024,158 @@ interval:
             return result;
           };
 
-          auto& buffer = id(frame_buffer);
-          
           while (buffer.size() >= 5) {
             bool frame_processed = false;
             uint8_t address = buffer[0];
             uint8_t function = buffer[1];
 
-            // --- DEKODOWANIE ODPOWIEDZI (RESPONSE) ---
-            if (address == 0x01 && (function == 0x03 || function == 0x04) && buffer.size() >= 5) {
+            // --- 1. EXPECTED RESPONSE MATCHING ACTIVE REQUEST (PRIORITY 1) ---
+            if (id(has_pending_req) &&
+                address == id(pending_req_addr) &&
+                function == id(pending_req_func) &&
+                (function == 0x03 || function == 0x04)) {
+              uint8_t byte_count = buffer[2];
+              if (byte_count == id(pending_req_count) * 2 && byte_count >= 2 && byte_count <= 250) {
+                size_t expected_len = 3 + byte_count + 2;
+                if (buffer.size() >= expected_len) {
+                  uint16_t crc_calc = calc_crc(buffer, expected_len - 2);
+                  uint16_t crc_frame = buffer[expected_len - 2] | (buffer[expected_len - 1] << 8);
+                  if (crc_calc == crc_frame) {
+                    id(response_count)++;
+                    id(last_valid_frame_millis) = now;
+                    if (id(enable_diagnostics)) {
+                      id(last_response_hex).publish_state(to_hex(buffer, expected_len) + "⬇");
+                    }
+                    uint16_t start_addr = id(pending_req_start);
+                    for (uint16_t i = 0; i < id(pending_req_count); i++) {
+                      uint16_t reg_addr = start_addr + i;
+                      uint16_t reg_val = (buffer[3 + i * 2] << 8) | buffer[4 + i * 2];
+                      id(holding_registers)[reg_addr] = reg_val;
+                    }
+                    id(matched_count)++;
+                    id(publish_pending) = true;
+                    id(has_pending_req) = false;
+                    ESP_LOGD("modbus_sniffer", "MATCHED: Start=%u, Regs=%u", start_addr, id(pending_req_count));
+                    buffer.erase(buffer.begin(), buffer.begin() + expected_len);
+                    frame_processed = true;
+                  }
+                }
+              }
+            }
+
+            // --- 2. MODBUS EXCEPTION RESPONSE (0x83, 0x84, 0x86, 0x90) ---
+            if (!frame_processed &&
+                address >= 0x01 && address <= 0xF7 &&
+                (function == 0x83 || function == 0x84 || function == 0x86 || function == 0x90) &&
+                buffer.size() >= 5) {
+              uint16_t crc_calc = calc_crc(buffer, 3);
+              uint16_t crc_frame = buffer[3] | (buffer[4] << 8);
+              if (crc_calc == crc_frame) {
+                ESP_LOGD("modbus_sniffer", "EXCEPTION RESPONSE: Addr=%u, Func=0x%02X, Code=0x%02X",
+                         address, function, buffer[2]);
+                id(has_pending_req) = false;
+                id(last_valid_frame_millis) = now;
+                buffer.erase(buffer.begin(), buffer.begin() + 5);
+                frame_processed = true;
+              }
+            }
+
+            // --- 3. READ REQUEST (0x03 / 0x04) ---
+            if (!frame_processed &&
+                address >= 0x01 && address <= 0xF7 &&
+                (function == 0x03 || function == 0x04) &&
+                buffer.size() >= 8) {
+              uint16_t crc_calc = calc_crc(buffer, 6);
+              uint16_t crc_frame = buffer[6] | (buffer[7] << 8);
+              if (crc_calc == crc_frame) {
+                uint16_t start_addr = (buffer[2] << 8) | buffer[3];
+                uint16_t reg_count = (buffer[4] << 8) | buffer[5];
+                if (reg_count >= 1 && reg_count <= 125) {
+                  if (id(enable_diagnostics)) {
+                    static const std::set<uint16_t> known_registers = {
+                      0, 1, 2, 3, 4, 5, 6, 9, 10, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+                      110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124,
+                      125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139,
+                      140, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 155, 156,
+                      157, 164, 165, 166, 169, 170, 171, 172, 173, 176, 177, 178, 180, 181, 182,
+                      183, 185, 186, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                      213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227,
+                      228, 229, 230, 231, 232, 233, 234, 235, 237, 238, 240, 241, 242, 243, 244,
+                      245, 246, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                      268, 269, 271, 272, 273, 274
+                    };
+                    bool has_unknown = false;
+                    for (uint16_t i = 0; i < reg_count; i++) {
+                      if (known_registers.count(start_addr + i) == 0) {
+                        has_unknown = true;
+                        break;
+                      }
+                    }
+                    if (has_unknown) {
+                      ESP_LOGW("modbus_sniffer", "WYKRYTO NIEZNANE ZAPYTANIE: Startowy Adres = %u, Liczba Rejestrów = %u", start_addr, reg_count);
+                    }
+                    id(last_request_hex).publish_state(to_hex(buffer, 8) + "⬆");
+                  }
+
+                  // Half-duplex: a new request always supersedes any previous unanswered request
+                  id(request_count)++;
+                  id(pending_req_addr) = address;
+                  id(pending_req_func) = function;
+                  id(pending_req_start) = start_addr;
+                  id(pending_req_count) = reg_count;
+                  id(pending_req_millis) = now;
+                  id(has_pending_req) = true;
+                  id(last_valid_frame_millis) = now;
+
+                  ESP_LOGD("modbus_sniffer", "REQUEST: Addr=%u, Start=%u, Count=%u", address, start_addr, reg_count);
+                  buffer.erase(buffer.begin(), buffer.begin() + 8);
+                  frame_processed = true;
+                }
+              }
+            }
+
+            // --- 4. WRITE FRAMES (0x06 Single / 0x10 Multiple) - consume cleanly ---
+            if (!frame_processed && address >= 0x01 && address <= 0xF7 && function == 0x06 && buffer.size() >= 8) {
+              uint16_t crc_calc = calc_crc(buffer, 6);
+              uint16_t crc_frame = buffer[6] | (buffer[7] << 8);
+              if (crc_calc == crc_frame) {
+                id(has_pending_req) = false;
+                id(last_valid_frame_millis) = now;
+                buffer.erase(buffer.begin(), buffer.begin() + 8);
+                frame_processed = true;
+              }
+            }
+            if (!frame_processed && address >= 0x01 && address <= 0xF7 && function == 0x10) {
+              // 0x10 write request: 7 + byte_count + 2 bytes
+              if (buffer.size() >= 9) {
+                uint8_t byte_count = buffer[6];
+                size_t expected_len = 7 + byte_count + 2;
+                if (byte_count >= 2 && byte_count <= 246 && buffer.size() >= expected_len) {
+                  uint16_t crc_calc = calc_crc(buffer, expected_len - 2);
+                  uint16_t crc_frame = buffer[expected_len - 2] | (buffer[expected_len - 1] << 8);
+                  if (crc_calc == crc_frame) {
+                    id(has_pending_req) = false;
+                    id(last_valid_frame_millis) = now;
+                    buffer.erase(buffer.begin(), buffer.begin() + expected_len);
+                    frame_processed = true;
+                  }
+                }
+              }
+              // 0x10 write response: 8 bytes
+              if (!frame_processed && buffer.size() >= 8) {
+                uint16_t crc_calc = calc_crc(buffer, 6);
+                uint16_t crc_frame = buffer[6] | (buffer[7] << 8);
+                if (crc_calc == crc_frame) {
+                  id(has_pending_req) = false;
+                  id(last_valid_frame_millis) = now;
+                  buffer.erase(buffer.begin(), buffer.begin() + 8);
+                  frame_processed = true;
+                }
+              }
+            }
+
+            // --- 5. UNMATCHED RESPONSE (0x03 / 0x04) - consume without corrupting registers ---
+            if (!frame_processed && address == 0x01 && (function == 0x03 || function == 0x04) && buffer.size() >= 5) {
               uint8_t byte_count = buffer[2];
               if (byte_count >= 2 && byte_count <= 250 && byte_count % 2 == 0) {
                 size_t expected_len = 3 + byte_count + 2;
@@ -993,90 +1184,27 @@ interval:
                   uint16_t crc_frame = buffer[expected_len - 2] | (buffer[expected_len - 1] << 8);
                   if (crc_calc == crc_frame) {
                     id(response_count)++;
+                    id(last_valid_frame_millis) = now;
+                    id(has_pending_req) = false;
                     if (id(enable_diagnostics)) {
                       id(last_response_hex).publish_state(to_hex(buffer, expected_len) + "⬇");
                     }
-                    if (!id(pending_requests).empty()) {
-                      uint16_t start_addr = id(pending_requests)[0];
-                      for (int i = 0; i < byte_count / 2; i++) {
-                        uint16_t reg_addr = start_addr + i;
-                        uint16_t reg_val = (buffer[3 + i*2] << 8) | buffer[4 + i*2];
-                        id(holding_registers)[reg_addr] = reg_val;
-                      }
-                      id(matched_count)++;
-                      id(publish_pending) = true; // Ustaw flagę, że mamy nowe dane
-                      int to_remove = byte_count / 2;
-                      if (to_remove > id(pending_requests).size()) to_remove = id(pending_requests).size();
-                      id(pending_requests).erase(id(pending_requests).begin(), id(pending_requests).begin() + to_remove);
-                      ESP_LOGD("modbus_sniffer", "MATCHED: Start=%u, Regs=%d", start_addr, byte_count/2);
-                    } else {
-                      ESP_LOGW("modbus_sniffer", "Odebrano odpowiedź bez oczekującego zapytania.");
-                    }
+                    ESP_LOGW("modbus_sniffer", "Unmatched response (byte_count=%u) - ignored to preserve sync", byte_count);
                     buffer.erase(buffer.begin(), buffer.begin() + expected_len);
                     frame_processed = true;
                   }
                 }
               }
             }
-            
-            // --- DEKODOWANIE ZAPYTANIA (REQUEST) ---
-            if (!frame_processed && address >= 0x01 && address <= 0xF7 && (function == 0x03 || function == 0x04) && buffer.size() >= 8) {
-              uint16_t crc_calc = calc_crc(buffer, 6);
-              uint16_t crc_frame = buffer[6] | (buffer[7] << 8);
-              if (crc_calc == crc_frame) {
-                uint16_t start_addr = (buffer[2] << 8) | buffer[3];
-                uint16_t reg_count = (buffer[4] << 8) | buffer[5];
-                
-                // Logowanie nieznanych zapytań, gdy diagnostyka jest włączona
-                if (id(enable_diagnostics)) {
-                  static const std::set<uint16_t> known_registers = {
-                    0, 1, 2, 3, 4, 5, 6, 9, 10, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
-                    110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124,
-                    125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139,
-                    140, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 155, 156,
-                    157, 164, 165, 166, 169, 170, 171, 172, 173, 176, 177, 178, 180, 181, 182,
-                    183, 185, 186, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227,
-                    228, 229, 230, 231, 232, 233, 234, 235, 237, 238, 240, 241, 242, 243, 244,
-                    245, 246, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
-                    268, 269, 271, 272, 273, 274
-                  };
-                  bool has_unknown = false;
-                  for (uint16_t i = 0; i < reg_count; i++) {
-                    if (known_registers.count(start_addr + i) == 0) {
-                      has_unknown = true;
-                      break;
-                    }
-                  }
-                  if (has_unknown) {
-                    ESP_LOGW("modbus_sniffer", "WYKRYTO NIEZNANE ZAPYTANIE: Startowy Adres = %u, Liczba Rejestrów = %u", start_addr, reg_count);
-                  }
-                  id(last_request_hex).publish_state(to_hex(buffer, 8) + "⬆");
-                }
-                
-                // Obsługa kolejki zapytań
-                id(request_count)++;
-                for (uint16_t i = 0; i < reg_count && i < 125; i++) {
-                  id(pending_requests).push_back(start_addr + i);
-                }
-                while (id(pending_requests).size() > 200) {
-                  id(pending_requests).erase(id(pending_requests).begin());
-                }
-                
-                ESP_LOGD("modbus_sniffer", "REQUEST: Addr=%u, Start=%u, Count=%u", address, start_addr, reg_count);
-                buffer.erase(buffer.begin(), buffer.begin() + 8);
-                frame_processed = true;
-              }
-            }
-            
-            // Jeśli ramka nie została zdekodowana, usuń pierwszy bajt i spróbuj ponownie
+
+            // If no valid frame starts at buffer[0], discard 1 byte and resync
             if (!frame_processed) {
               buffer.erase(buffer.begin());
             }
           }
-          
-          // Wyczyść bufor, jeśli jest mały i od dawna nie było nowych danych
-          if (buffer.size() < 5 && (millis() - id(last_byte_millis) > 50)) {
+
+          // Clear residual trailing bytes after bus silence
+          if (buffer.size() < 5 && (now - id(last_byte_millis) > 50)) {
             buffer.clear();
           }
 
@@ -1085,37 +1213,47 @@ interval:
     then:
       - lambda: |-
           if (id(enable_diagnostics)) {
-            if (id(response_count) > 0) {
-              float match_rate = (float)id(matched_count) / id(response_count) * 100.0;
-              char status[100];
-              sprintf(status, "Req:%u Resp:%u Match:%u (%.0f%%)", id(request_count), id(response_count), id(matched_count), match_rate);
-              id(sniffer_status).publish_state(status);
-              id(request_counter_sensor).publish_state(id(request_count));
-              id(response_counter_sensor).publish_state(id(response_count));
-              id(matched_counter_sensor).publish_state(id(matched_count));
-            }
+            float match_rate = (id(response_count) > 0)
+              ? ((float)id(matched_count) / id(response_count) * 100.0f)
+              : 0.0f;
+            char status[100];
+            sprintf(status, "Req:%u Resp:%u Match:%u (%.0f%%)",
+                    id(request_count), id(response_count), id(matched_count), match_rate);
+            id(sniffer_status).publish_state(status);
+            id(request_counter_sensor).publish_state(id(request_count));
+            id(response_counter_sensor).publish_state(id(response_count));
+            id(matched_counter_sensor).publish_state(id(matched_count));
           }
           
   # --- Intelligent data publishing to Home Assistant ---
   - interval: 1s
     then:
       - lambda: |-
-          const uint32_t MIN_PUBLISH_INTERVAL = 15000; 
-          const uint32_t MAX_SILENCE_INTERVAL = 300000; 
-          const uint32_t SILENCE_AFTER_BURST = 1000;    
+          const uint32_t MIN_PUBLISH_INTERVAL = 15000;
+          const uint32_t MAX_PENDING_DELAY = 30000;
+          const uint32_t MAX_SILENCE_INTERVAL = 300000;
+          const uint32_t SILENCE_AFTER_BURST = 1000;
+          uint32_t now = millis();
 
-          // Warunek 1: Czy są nowe dane I nastała cisza na magistrali?
-          bool trigger_by_silence = id(publish_pending) && (millis() - id(last_byte_millis) > SILENCE_AFTER_BURST);
+          if (id(holding_registers).empty()) {
+            return;
+          }
 
-          // Warunek 2: Czy minął maksymalny czas od ostatniej publikacji?
-          bool trigger_by_timeout = (millis() - id(last_publish_millis) > MAX_SILENCE_INTERVAL);
+          // Condition 1: New data available AND bus is quiet for 1s
+          bool trigger_by_silence = id(publish_pending) && (now - id(last_byte_millis) > SILENCE_AFTER_BURST);
 
-          if (trigger_by_silence || trigger_by_timeout) {
-            // Dodatkowy warunek: Ograniczenie częstotliwości publikacji
-            if (millis() - id(last_publish_millis) > MIN_PUBLISH_INTERVAL || trigger_by_timeout) {
+          // Condition 2: New data waiting too long (e.g. continuous polling without 1s gaps)
+          bool trigger_by_pending_age = id(publish_pending) && (now - id(last_publish_millis) > MAX_PENDING_DELAY);
+
+          // Condition 3: Periodic refresh if communication is still active
+          bool trigger_by_timeout = (now - id(last_publish_millis) > MAX_SILENCE_INTERVAL) &&
+                                    (now - id(last_valid_frame_millis) < MAX_SILENCE_INTERVAL);
+
+          if (trigger_by_silence || trigger_by_pending_age || trigger_by_timeout) {
+            if (now - id(last_publish_millis) > MIN_PUBLISH_INTERVAL || trigger_by_timeout) {
               ESP_LOGI("main_loop", "Publikowanie danych do Home Assistant...");
               id(publish_all_states).execute();
-              id(last_publish_millis) = millis();
+              id(last_publish_millis) = now;
               id(publish_pending) = false;
             }
           }
